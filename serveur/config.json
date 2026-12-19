@@ -1,0 +1,16 @@
+{
+  "port": 8000,
+  "dossier_donnees": "donnees",
+  "colmap": "",
+  "gpu": true,
+  "faces_max": 300000,
+  "caisse": {
+    "calage_cotes": 50,
+    "calage_dessous": 50,
+    "calage_dessus": 50,
+    "epaisseur_paroi": 15,
+    "hauteur_patins": 70,
+    "largeur_patins": 70,
+    "arrondi": 10
+  }
+}

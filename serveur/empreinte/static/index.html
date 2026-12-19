@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Empreinte</title>
+<style>
+  :root { --fond:#f7f3ea; --carte:#fffdf7; --texte:#2b2721; --doux:#6f675b; --trait:#e2dacb; --accent:#b8862b; }
+  body { margin:0; background:var(--fond); color:var(--texte); font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:760px; margin:auto; padding:18px; }
+  h1 { font-size:24px; margin:4px 0 2px; } .doux { color:var(--doux); font-size:13px; }
+  .carte { background:var(--carte); border:1px solid var(--trait); border-radius:14px; padding:14px; margin:12px 0; }
+  button, select, input[type=text] { font:inherit; border-radius:10px; border:1px solid var(--trait); padding:8px 11px; background:var(--carte); color:var(--texte); }
+  button { cursor:pointer; } button.principal { background:var(--texte); color:var(--fond); border-color:var(--texte); }
+  .ligne { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  progress { width:100%; height:10px; accent-color:var(--accent); }
+  a { color:var(--accent); }
+  .etat { font-size:12px; padding:2px 8px; border-radius:20px; background:#efe7d6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Empreinte</h1>
+  <div class="doux" id="serveur">…</div>
+
+  <div class="carte">
+    <b>Nouveau projet</b>
+    <div class="ligne" style="margin-top:8px">
+      <input type="text" id="nom" placeholder="Nom (ex. chaise atelier)">
+      <select id="mode"><option value="objet">Objet (je tourne autour)</option><option value="piece">Pièce (je suis dedans)</option></select>
+      <button class="principal" id="creer">Créer</button>
+    </div>
+  </div>
+  <div id="liste"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = async (url, opts = {}) => {
+  const r = await fetch(url, opts); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText); return j;
+};
+const ETATS = { vide: 'vide', pret: 'prêt', en_attente: 'en attente', en_cours: 'en cours', termine: 'terminé', erreur: 'erreur' };
+
+async function etatServeur() {
+  const e = await api('/api/etat');
+  const c = e.colmap;
+  $('serveur').textContent = `Adresse pour l'appli : ${e.adresse} · ` + (c.trouve
+    ? `COLMAP ${c.version || ''} ${c.cuda ? 'avec CUDA ✓' : 'sans CUDA (nuages de points seulement)'}`
+    : 'COLMAP introuvable — voir le README');
+}
+
+async function rafraichir() {
+  const projets = await api('/api/projets');
+  const liste = $('liste');
+  liste.innerHTML = '';
+  for (const p of projets) {
+    const d = document.createElement('div');
+    d.className = 'carte';
+    const enCours = p.etat === 'en_cours' || p.etat === 'en_attente';
+    d.innerHTML = `
+      <div class="ligne"><b style="margin-right:auto">${esc(p.nom)}</b><span class="etat">${p.mode === 'piece' ? 'pièce' : 'objet'}</span>
+        <span class="etat">${ETATS[p.etat] || p.etat}</span></div>
+      <div class="doux">${p.nb_photos} photo(s), ${p.nb_videos} vidéo(s)${p.nb_images ? ` → ${p.nb_images} images` : ''}</div>
+      ${enCours ? `<div style="margin:8px 0"><div class="doux">${esc(p.etape || '')} — ${p.progression} %</div><progress max="100" value="${p.progression}"></progress></div>` : ''}
+      ${p.message ? `<div class="doux" style="margin:6px 0">${esc(p.message)}</div>` : ''}
+      <div class="ligne" style="margin-top:8px">
+        <label><button onclick="this.nextElementSibling.click()">Ajouter photos / vidéos</button><input type="file" multiple accept="image/*,video/*" hidden></label>
+        ${enCours ? `<button data-a="annuler">Annuler</button>` : `
+          <select><option value="low">Rapide</option><option value="medium" selected>Moyenne</option><option value="high">Haute</option><option value="extreme">Maximale (lent)</option></select>
+          <button class="principal" data-a="lancer">Lancer la 3D</button>`}
+        ${p.resultat ? `<a href="/voir/${p.id}">Voir en 3D</a>` : ''}
+        <a href="/api/projets/${p.id}/journal" target="_blank">journal</a>
+        <button data-a="supprimer" style="margin-left:auto">Supprimer</button>
+      </div>
+      <div class="doux envoi"></div>`;
+    const input = d.querySelector('input[type=file]');
+    input.onchange = () => envoyer(p.id, [...input.files], d.querySelector('.envoi'));
+    d.querySelectorAll('button[data-a]').forEach((b) => b.onclick = () => action(p, b.dataset.a, d));
+    liste.appendChild(d);
+  }
+  const actif = projets.some((p) => p.etat === 'en_cours' || p.etat === 'en_attente');
+  clearTimeout(window._t); window._t = setTimeout(rafraichir, actif ? 2500 : 10000);
+}
+
+async function envoyer(pid, fichiers, zone) {
+  const session = 'web' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  for (let i = 0; i < fichiers.length; i++) {
+    zone.textContent = `Envoi ${i + 1}/${fichiers.length} : ${fichiers[i].name}…`;
+    const f = new FormData(); f.append('fichier', fichiers[i]); f.append('session', session);
+    try { await api(`/api/projets/${pid}/envoi`, { method: 'POST', body: f }); }
+    catch (e) { zone.textContent = 'Erreur : ' + e.message; return; }
+  }
+  zone.textContent = `${fichiers.length} fichier(s) envoyé(s).`;
+  rafraichir();
+}
+
+async function action(p, a, d) {
+  try {
+    if (a === 'lancer') await api(`/api/projets/${p.id}/lancer`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qualite: d.querySelector('select').value }) });
+    if (a === 'annuler') await api(`/api/projets/${p.id}/annuler`, { method: 'POST' });
+    if (a === 'supprimer' && confirm(`Supprimer « ${p.nom} » et toutes ses images ?`)) await api(`/api/projets/${p.id}`, { method: 'DELETE' });
+  } catch (e) { alert(e.message); }
+  rafraichir();
+}
+
+$('creer').onclick = async () => {
+  await api('/api/projets', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nom: $('nom').value, mode: $('mode').value }) });
+  $('nom').value = ''; rafraichir();
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+etatServeur(); rafraichir();
+</script>
+</body>
+</html>

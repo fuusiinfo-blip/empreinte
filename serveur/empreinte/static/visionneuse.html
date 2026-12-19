@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Empreinte — visionneuse</title>
+<style>
+  :root { --fond:#1d1b18; --carte:#2a2723; --texte:#f3eee3; --doux:#b9b1a3; --accent:#d9a441; }
+  html, body { margin:0; height:100%; background:var(--fond); color:var(--texte);
+    font:15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+  #scene { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .barre { position:fixed; left:0; right:0; display:flex; gap:6px; padding:8px; flex-wrap:wrap;
+    align-items:center; pointer-events:none; }
+  .barre > * { pointer-events:auto; }
+  #haut { top:0; background:linear-gradient(#1d1b18ee, #1d1b1800); }
+  #bas { bottom:0; justify-content:center; background:linear-gradient(#1d1b1800, #1d1b18ee); }
+  button, a.bouton { background:var(--carte); color:var(--texte); border:1px solid #47423a; border-radius:10px;
+    padding:8px 11px; font:inherit; text-decoration:none; cursor:pointer; }
+  label.bouton { background:var(--carte); border:1px solid #47423a; border-radius:10px; padding:5px 10px; }
+  button.actif { background:var(--accent); color:#231d12; border-color:var(--accent); }
+  #haut { flex-wrap:nowrap; }
+  #titre { font-weight:600; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #info { position:fixed; left:8px; bottom:64px; color:var(--doux); font-size:12px; max-width:calc(100vw - 32px);
+    background:#1d1b18cc; padding:4px 8px; border-radius:8px; }
+  #info:empty { display:none; }
+  #message { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    padding:24px; color:var(--doux); pointer-events:none; }
+  #pad { position:fixed; right:14px; bottom:76px; display:none; grid-template-columns:repeat(3,52px); gap:6px; }
+  #pad button { height:52px; font-size:20px; padding:0; touch-action:none; }
+  #mesure { position:fixed; top:58px; left:50%; transform:translateX(-50%); background:var(--carte);
+    border:1px solid #47423a; border-radius:10px; padding:8px 12px; display:none; text-align:center; }
+  #caisse { position:fixed; left:0; right:0; bottom:0; max-height:72vh; overflow:auto; background:var(--carte);
+    border-top:1px solid #47423a; border-radius:16px 16px 0 0; padding:12px 14px 18px; display:none; z-index:5; }
+  @media (min-width: 800px) {
+    #caisse { left:auto; right:12px; bottom:12px; width:390px; max-height:calc(100vh - 80px); border:1px solid #47423a; border-radius:16px; }
+  }
+  #caisse h3 { margin:0 0 6px; font-size:16px; } #caisse .doux { color:var(--doux); font-size:13px; }
+  #caisse table { width:100%; border-collapse:collapse; margin:6px 0; font-variant-numeric:tabular-nums; }
+  #caisse td { padding:3px 4px; border-bottom:1px solid #3a362f; } #caisse td:not(:first-child) { text-align:right; }
+  #caisse input, #caisse select { background:#1d1b18; color:var(--texte); border:1px solid #47423a; border-radius:8px;
+    padding:6px 8px; font:inherit; width:90px; }
+  #caisse .ligne { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  #caisse .grille { display:grid; grid-template-columns:1fr auto; gap:4px 8px; align-items:center; }
+  #caisse a.bouton { display:inline-block; margin:3px 0; }
+  #menu { position:fixed; top:56px; right:8px; background:var(--carte); border:1px solid #47423a;
+    border-radius:10px; padding:6px; display:none; flex-direction:column; gap:6px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/static/vendor/three.module.min.js", "three/addons/": "/static/vendor/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="barre" id="haut">
+  <span id="titre">…</span>
+  <button id="bAutour">Autour</button>
+  <button id="bDedans">Dedans</button>
+  <button id="bMenu">⋯</button>
+</div>
+<div id="menu">
+  <button id="bCams">Où j'étais (positions des photos)</button>
+  <button id="bRecentrer">Recentrer la vue</button>
+  <div id="infoMenu" style="color:var(--doux);font-size:12px;max-width:260px"></div>
+  <a class="bouton" id="dGlb">Télécharger GLB</a>
+  <a class="bouton" id="dPly">Télécharger PLY (Rhino, Blender)</a>
+  <a class="bouton" id="dObj">Télécharger OBJ</a>
+</div>
+<div id="mesure"></div>
+<div id="pad">
+  <span></span><button data-d="avant">▲</button><span></span>
+  <button data-d="gauche">◀</button><button data-d="monter">⇡</button><button data-d="droite">▶</button>
+  <span></span><button data-d="arriere">▼</button><button data-d="descendre">⇣</button>
+</div>
+<div class="barre" id="bas">
+  <label id="coupe" style="display:none" class="bouton">✂ <input id="cCoupe" type="range" min="0" max="100" value="100" style="width:80px;vertical-align:middle"></label>
+  <button id="bMesurer">📏 Mesurer</button>
+  <button id="bEtalonner" style="display:none">Étalonner</button>
+  <button id="bCaisse">📦 Caisse</button>
+</div>
+<div id="caisse">
+  <div class="ligne"><h3 style="margin-right:auto">Caisse Fraîche</h3><button id="bFermerCaisse">✕</button></div>
+  <div id="cEtat" class="doux"></div>
+  <div id="cResultat"></div>
+  <div class="ligne">
+    <span>Cote réelle connue :</span>
+    <select id="cAxe"><option value="hauteur">hauteur</option><option value="longueur">longueur</option><option value="largeur">largeur</option></select>
+    <input id="cCote" type="number" inputmode="decimal" placeholder="mm">
+  </div>
+  <details><summary>Réglages de la caisse (mm)</summary><div class="grille" id="cReglages" style="margin-top:6px"></div></details>
+  <div class="ligne">
+    <button id="bCalculer" class="actif">Calculer la caisse</button>
+    <label><input type="checkbox" id="cSeul" style="width:auto"> objet seul</label>
+    <label><input type="checkbox" id="cVoirCaisse" style="width:auto" checked> caisse</label>
+  </div>
+  <div id="cFichiers"></div>
+</div>
+<div id="info"></div>
+<div id="saisie" style="position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;z-index:9">
+  <form style="background:var(--carte);border:1px solid #47423a;border-radius:14px;padding:16px;width:min(320px,90vw)">
+    <div id="saisieTexte" style="margin-bottom:10px"></div>
+    <input id="saisieValeur" inputmode="decimal" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid #47423a;background:#1d1b18;color:var(--texte)">
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button type="button" id="saisieNon">Annuler</button><button class="actif">OK</button></div>
+  </form>
+</div>
+<div id="message">Chargement…</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+
+const pid = location.pathname.split('/').filter(Boolean).pop();
+// adresse de l'API du serveur (remplaçable, pour une démo autonome par exemple)
+const API = window.EMPREINTE_API || ((chemin) => `/api/projets/${pid}` + (chemin ? '/' + chemin : ''));
+const $ = (id) => document.getElementById(id);
+const message = (t) => { $('message').textContent = t || ''; $('message').style.display = t ? 'flex' : 'none'; };
+
+const canvas = $('scene');
+const rendu = new THREE.WebGLRenderer({ canvas, antialias: true });
+rendu.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+rendu.localClippingEnabled = true;
+const planCoupe = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e9);   // garde tout ce qui est sous la hauteur de coupe
+let basY = 0, hautY = 1;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d1b18);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.001, 5000);
+const orbite = new OrbitControls(camera, canvas);
+orbite.enableDamping = true;
+
+let projet, meta, modele = null, taille = 1, cams = null;
+var mode = 'autour';
+
+function regler_fov() {
+  if (mode === 'dedans') {
+    // au moins ~75° à l'horizontale, comme un grand-angle de téléphone
+    const v = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(75) / 2) / camera.aspect);
+    camera.fov = Math.min(100, Math.max(65, THREE.MathUtils.radToDeg(v)));
+  } else camera.fov = 50;
+  camera.updateProjectionMatrix();
+}
+function redim() {
+  const w = innerWidth, h = innerHeight;
+  rendu.setSize(w, h, false); camera.aspect = w / h; regler_fov();
+}
+addEventListener('resize', redim); redim();
+
+// ------------------------------------------------------------------ chargement
+async function charger() {
+  projet = await (await fetch(API(''))).json();
+  $('titre').textContent = projet.nom;
+  document.title = projet.nom + ' — Empreinte';
+  if (!projet.resultat) { message("Pas encore de modèle 3D pour ce projet. Lance la reconstruction depuis l'appli."); return; }
+  const v = projet.version || 0;
+  meta = await (await fetch(API(`fichier/meta.json?v=${v}`))).json();
+  taille = meta.taille || 1;
+  for (const [id, ext] of [['dGlb', 'glb'], ['dPly', 'ply'], ['dObj', 'obj']]) $(id).href = API(`fichier/modele.${ext}`);
+  if (meta.type !== 'maillage') $('dObj').style.display = 'none';
+
+  message('Chargement du modèle…');
+  const gltf = await new GLTFLoader().loadAsync(API(`fichier/modele.glb?v=${v}`),
+    (e) => e.total && message(`Chargement du modèle… ${Math.round(100 * e.loaded / e.total)} %`));
+  modele = materiaux(gltf.scene);
+  scene.add(modele);
+  const bb = new THREE.Box3().setFromObject(modele); basY = bb.min.y; hautY = bb.max.y;
+  if (meta.mode === 'piece') $('cCoupe').value = 72;     // vue « maison de poupée » : on retire le plafond
+  creerCameras();
+  message('');
+  $('info').textContent = `${meta.type === 'maillage' ? (meta.faces || 0).toLocaleString('fr') + ' triangles' : (meta.points || 0).toLocaleString('fr') + ' points'}`
+    + ` · ${projet.message || ''}`;
+  $('infoMenu').textContent = $('info').textContent;
+  setTimeout(() => { $('info').textContent = ''; }, 6000);
+  majEchelle();
+  choisirMode(meta.mode === 'piece' ? 'dedans' : 'autour');
+  fetch(API('caisse')).then((r) => r.json()).then((c) => { if (!c.vide) afficherCaisse(c); }).catch(() => {});
+}
+
+function materiaux(racine) {
+  racine.traverse((o) => {
+    if (o.isMesh) {
+      // couleurs issues des photos : pas d'éclairage, et visibles des deux côtés (pour l'intérieur)
+      o.material = new THREE.MeshBasicMaterial({ vertexColors: !!o.geometry.attributes.color, side: THREE.DoubleSide,
+        color: o.geometry.attributes.color ? 0xffffff : 0xcfc6b6, clippingPlanes: [planCoupe] });
+    } else if (o.isPoints) {
+      o.material = new THREE.PointsMaterial({ size: taille / 500, vertexColors: !!o.geometry.attributes.color, sizeAttenuation: true,
+        clippingPlanes: [planCoupe] });
+    }
+  });
+  return racine;
+}
+
+function creerCameras() {
+  if (!meta.cameras || !meta.cameras.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(meta.cameras.flat(), 3));
+  cams = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd9a441, size: taille / 120 }));
+  cams.visible = false;
+  scene.add(cams);
+}
+
+// ------------------------------------------------------------------ modes de vue
+let lacet = 0, tangage = 0;
+function choisirMode(m) {
+  mode = m;
+  regler_fov();
+  $('coupe').style.display = m === 'autour' && meta && meta.mode === 'piece' ? '' : 'none';
+  appliquerCoupe(m === 'dedans' ? 100 : parseFloat($('cCoupe').value));
+  $('bAutour').classList.toggle('actif', m === 'autour');
+  $('bDedans').classList.toggle('actif', m === 'dedans');
+  $('pad').style.display = m === 'dedans' ? 'grid' : 'none';
+  orbite.enabled = m === 'autour';
+  if (m === 'autour') {
+    // on cadre toute la scène, en tenant compte de l'écran (portrait sur téléphone)
+    const boite = new THREE.Box3().setFromObject(objetSeul && objetSeul.visible ? objetSeul : modele);
+    const centre = boite.getCenter(new THREE.Vector3());
+    const rayon = Math.max(boite.getSize(new THREE.Vector3()).length() / 2, 1e-6);
+    const vfov = THREE.MathUtils.degToRad(camera.fov);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    const dist = rayon / Math.sin(Math.min(vfov, hfov) / 2) * 0.85;
+    const dir = (meta && meta.mode === 'piece' ? new THREE.Vector3(0.5, 0.95, 0.65) : new THREE.Vector3(0.62, 0.42, 0.66)).normalize();
+    orbite.target.copy(centre);
+    camera.position.copy(centre).addScaledVector(dir, dist);
+    camera.near = dist / 1000; camera.far = dist * 20;
+  } else {
+    // on se place là où on se tenait en prenant les photos, regard dans la direction moyenne des prises
+    // on se place là où a été prise la première photo, et on regarde dans la même direction
+    camera.position.set(0, 0, 0);
+    camera.near = taille / 5000; camera.far = taille * 50;
+    let dx = 0, dz = -1;
+    if (meta && meta.cameras && meta.cameras.length && meta.visees && meta.visees.length) {
+      camera.position.fromArray(meta.cameras[0]);
+      dx = meta.visees[0][0]; dz = meta.visees[0][2];
+    }
+    lacet = Math.atan2(-dx, -dz); tangage = 0; orienter();
+  }
+  camera.updateProjectionMatrix();
+}
+function orienter() {
+  camera.quaternion.setFromEuler(new THREE.Euler(tangage, lacet, 0, 'YXZ'));
+}
+$('bAutour').onclick = () => choisirMode('autour');
+$('bDedans').onclick = () => choisirMode('dedans');
+$('bRecentrer').onclick = () => { choisirMode(mode); $('menu').style.display = 'none'; };
+$('bMenu').onclick = () => { const m = $('menu'); m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; };
+$('bCams').onclick = () => { if (cams) { cams.visible = !cams.visible; $('bCams').classList.toggle('actif', cams.visible); } };
+
+function appliquerCoupe(pct) {
+  planCoupe.constant = pct >= 100 ? 1e9 : basY + (hautY - basY) * pct / 100;
+}
+$('cCoupe').oninput = () => appliquerCoupe(parseFloat($('cCoupe').value));
+
+// regarder autour (mode dedans) : glisser le doigt
+const pointeurs = new Map();
+let depart = null, deplace = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  pointeurs.set(e.pointerId, [e.clientX, e.clientY]); depart = [e.clientX, e.clientY]; deplace = 0;
+});
+canvas.addEventListener('pointermove', (e) => {
+  const prec = pointeurs.get(e.pointerId);
+  if (!prec) return;
+  const dx = e.clientX - prec[0], dy = e.clientY - prec[1];
+  deplace += Math.abs(dx) + Math.abs(dy);
+  pointeurs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (mode === 'dedans' && pointeurs.size === 1) {
+    lacet += dx * 0.005; tangage = Math.max(-1.5, Math.min(1.5, tangage + dy * 0.005)); orienter();
+  }
+});
+const fin = (e) => {
+  if (pointeurs.has(e.pointerId) && deplace < 8 && mesureActive) cliquerMesure(e);
+  pointeurs.delete(e.pointerId);
+};
+canvas.addEventListener('pointerup', fin);
+canvas.addEventListener('pointercancel', (e) => pointeurs.delete(e.pointerId));
+canvas.addEventListener('wheel', (e) => {
+  if (mode === 'dedans') { avancer(-Math.sign(e.deltaY) * taille * 0.03, 0, 0); e.preventDefault(); }
+}, { passive: false });
+
+// se déplacer : boutons (téléphone) ou clavier ZQSD / WASD / flèches (PC)
+const actifs = new Set();
+document.querySelectorAll('#pad button').forEach((b) => {
+  b.addEventListener('pointerdown', (e) => { actifs.add(b.dataset.d); b.setPointerCapture(e.pointerId); e.preventDefault(); });
+  const stop = () => actifs.delete(b.dataset.d);
+  b.addEventListener('pointerup', stop); b.addEventListener('pointercancel', stop); b.addEventListener('lostpointercapture', stop);
+});
+const touches = { z: 'avant', w: 'avant', arrowup: 'avant', s: 'arriere', arrowdown: 'arriere', q: 'gauche', a: 'gauche',
+  arrowleft: 'gauche', d: 'droite', arrowright: 'droite', e: 'monter', ' ': 'monter', c: 'descendre', shift: 'descendre' };
+addEventListener('keydown', (e) => { const d = touches[e.key.toLowerCase()]; if (d && mode === 'dedans') actifs.add(d); });
+addEventListener('keyup', (e) => { const d = touches[e.key.toLowerCase()]; if (d) actifs.delete(d); });
+
+function avancer(av, lat, vert) {
+  const devant = new THREE.Vector3(-Math.sin(lacet), 0, -Math.cos(lacet));
+  const droite = new THREE.Vector3(Math.cos(lacet), 0, -Math.sin(lacet));
+  camera.position.addScaledVector(devant, av).addScaledVector(droite, lat).y += vert;
+}
+
+// ------------------------------------------------------------------ mesure
+let mesureActive = false, pointsMesure = [], objetsMesure = [], derniereDistance = null;
+const lancer = new THREE.Raycaster();
+$('bMesurer').onclick = () => {
+  mesureActive = !mesureActive;
+  $('bMesurer').classList.toggle('actif', mesureActive);
+  effacerMesure();
+  $('mesure').style.display = mesureActive ? 'block' : 'none';
+  $('mesure').textContent = 'Touche un premier point du modèle';
+};
+function effacerMesure() {
+  objetsMesure.forEach((o) => scene.remove(o)); objetsMesure = []; pointsMesure = [];
+  $('bEtalonner').style.display = 'none';
+}
+function cliquerMesure(e) {
+  if (!modele) return;
+  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  lancer.setFromCamera(ndc, camera);
+  lancer.params.Points.threshold = taille / 300;
+  const cible = objetSeul && objetSeul.visible ? objetSeul : modele;
+  const touche = lancer.intersectObject(cible, true)[0];
+  if (!touche) { $('mesure').textContent = 'Raté : touche une surface du modèle'; return; }
+  if (pointsMesure.length === 2) effacerMesure();
+  pointsMesure.push(touche.point.clone());
+  const boule = new THREE.Mesh(new THREE.SphereGeometry(taille / 110), new THREE.MeshBasicMaterial({ color: 0xd9a441, depthTest: false }));
+  boule.position.copy(touche.point); boule.renderOrder = 10; scene.add(boule); objetsMesure.push(boule);
+  if (pointsMesure.length === 1) { $('mesure').textContent = 'Touche le deuxième point'; return; }
+  const g = new THREE.BufferGeometry().setFromPoints(pointsMesure);
+  const ligne = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xd9a441, depthTest: false }));
+  ligne.renderOrder = 10; scene.add(ligne); objetsMesure.push(ligne);
+  derniereDistance = pointsMesure[0].distanceTo(pointsMesure[1]);
+  afficherDistance();
+  $('bEtalonner').style.display = '';
+}
+function afficherDistance() {
+  if (derniereDistance == null) return;
+  const e = projet.echelle;
+  $('mesure').textContent = e
+    ? `${(derniereDistance * e * 100).toFixed(1).replace('.', ',')} cm`
+    : `${derniereDistance.toFixed(3)} unités — touche « Étalonner » et donne la vraie longueur pour avoir des cm`;
+}
+function majEchelle() { $('bEtalonner').textContent = projet.echelle ? 'Ré-étalonner' : 'Étalonner'; }
+$('bEtalonner').onclick = async () => {
+  if (derniereDistance == null) return;
+  const v = await demander('Longueur réelle de ce segment, en centimètres :');
+  const cm = parseFloat((v || '').replace(',', '.'));
+  if (!cm || cm <= 0) return;
+  const echelle = (cm / 100) / derniereDistance;
+  projet = await (await fetch(API('echelle'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ metres_par_unite: echelle }) })).json();
+  majEchelle(); afficherDistance();
+};
+
+
+// ------------------------------------------------------------------ caisse de transport
+const NOMS_REGLAGES = { calage_cotes: 'Calage sur les côtés', calage_dessous: 'Calage dessous', calage_dessus: 'Calage dessus',
+  epaisseur_paroi: 'Épaisseur des panneaux', hauteur_patins: 'Hauteur des patins (0 = aucun)', largeur_patins: 'Largeur des patins',
+  arrondi: 'Arrondi des cotes intérieures' };
+let objetSeul = null, groupeCaisse = null, derniereCaisse = null;
+const mm = (x) => Math.round(x).toLocaleString('fr');
+const cm3 = (d) => `${mm(d.longueur)} × ${mm(d.largeur)} × ${mm(d.hauteur)}`;
+
+$('bCaisse').onclick = async () => {
+  $('caisse').style.display = 'block';
+  if (!derniereCaisse) afficherCaisse(await (await fetch(API('caisse'))).json());
+};
+$('bFermerCaisse').onclick = () => { $('caisse').style.display = 'none'; };
+
+function afficherCaisse(c) {
+  derniereCaisse = c;
+  const r = c.reglages || {};
+  $('cReglages').innerHTML = Object.keys(NOMS_REGLAGES).map((k) =>
+    `<span>${NOMS_REGLAGES[k]}</span><input data-k="${k}" type="number" inputmode="decimal" value="${r[k] ?? ''}">`).join('');
+  if (c.vide) { $('cEtat').textContent = "Pas encore calculée. Indique une cote réelle de l'objet (mesurée au mètre) si le modèle n'est pas étalonné, puis « Calculer »."; return; }
+  if (c.a_etalonner) {
+    const u = c.dims_unites;
+    $('cEtat').textContent = `Objet isolé, mais l'échelle est inconnue (${u.longueur.toFixed(2)} × ${u.largeur.toFixed(2)} × ${u.hauteur.toFixed(2)} unités). `
+      + 'Donne une cote réelle ci-dessous, ou étalonne avec 📏.';
+    $('cResultat').innerHTML = ''; return;
+  }
+  $('cEtat').textContent = c.sol_trouve ? 'Sol détecté et retiré · objet debout, posé sur le calage.'
+    : "Pas de sol net détecté : l'objet est posé sur son point le plus bas — vérifie dans Rhino.";
+  $('cResultat').innerHTML = `<table>
+    <tr><td></td><td>L</td><td>l</td><td>H (mm)</td></tr>
+    <tr><td>Objet</td><td>${mm(c.objet_mm.longueur)}</td><td>${mm(c.objet_mm.largeur)}</td><td>${mm(c.objet_mm.hauteur)}</td></tr>
+    <tr><td>Intérieur</td><td>${mm(c.interieur.longueur)}</td><td>${mm(c.interieur.largeur)}</td><td>${mm(c.interieur.hauteur)}</td></tr>
+    <tr><td><b>Extérieur</b></td><td><b>${mm(c.exterieur.longueur)}</b></td><td><b>${mm(c.exterieur.largeur)}</b></td><td><b>${mm(c.exterieur.hauteur)}</b></td></tr>
+  </table><div class="doux">Volume ${String(c.volume_exterieur_m3).replace('.', ',')} m³ · ${String(c.surface_panneaux_m2).replace('.', ',')} m² de panneaux · ${c.nb_patins} patin(s)</div>`;
+  const libelles = { '3dm': 'Rhino (.3dm, calques)', obj: 'Shapr3D / SketchUp (.obj)', stl: 'Objet seul (.stl)', csv: 'Fiche atelier / devis (.csv)' };
+  $('cFichiers').innerHTML = (c.fichiers || []).map((n) => {
+    const ext = n.split('.').pop();
+    return `<a class="bouton" href="${API('caisse/' + encodeURIComponent(n))}" download>${libelles[ext] || n}</a>`;
+  }).join(' ') + '<div class="doux">Fichiers en millimètres, Z vers le haut, origine au centre du dessous de la caisse.</div>';
+  if (c.echelle) { projet.echelle = c.echelle; majEchelle(); }
+  dessinerCaisse(c);
+  chargerObjetSeul();
+}
+
+$('bCalculer').onclick = async () => {
+  const reglages = {};
+  document.querySelectorAll('#cReglages input').forEach((i) => { if (i.value !== '') reglages[i.dataset.k] = parseFloat(i.value); });
+  const corps = { reglages };
+  const cote = parseFloat(($('cCote').value || '').replace(',', '.'));
+  if (cote > 0) { corps.cote_axe = $('cAxe').value; corps.cote_mm = cote; }
+  $('cEtat').textContent = 'Calcul…';
+  const r = await fetch(API('caisse'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+  const j = await r.json();
+  if (!r.ok) { $('cEtat').textContent = 'Erreur : ' + (j.detail || r.statusText); return; }
+  $('cCote').value = '';
+  afficherCaisse(j);
+};
+
+function dessinerCaisse(c) {
+  if (groupeCaisse) scene.remove(groupeCaisse);
+  if (!c.caisse_vers_modele) return;
+  const r = c.reglages, e = r.epaisseur_paroi, hp = r.hauteur_patins;
+  const E = c.exterieur, I = c.interieur;
+  groupeCaisse = new THREE.Group();
+  groupeCaisse.matrixAutoUpdate = false;
+  groupeCaisse.matrix.fromArray(c.caisse_vers_modele);
+  const boite = (lx, ly, lz, cz, couleur, opacite) => {
+    const g = new THREE.BoxGeometry(lx, ly, lz);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: couleur, transparent: true, opacity: opacite, depthWrite: false, side: THREE.DoubleSide }));
+    const l = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: couleur }));
+    m.position.z = l.position.z = cz;
+    groupeCaisse.add(m, l);
+  };
+  boite(E.longueur, E.largeur, E.hauteur - hp, hp + (E.hauteur - hp) / 2, 0xd9a441, 0.08);   // caisse
+  boite(I.longueur, I.largeur, I.hauteur, hp + e + I.hauteur / 2, 0x5a8cc8, 0.06);            // volume intérieur
+  scene.add(groupeCaisse);
+  groupeCaisse.visible = $('cVoirCaisse').checked;
+}
+
+async function chargerObjetSeul() {
+  if (objetSeul) { scene.remove(objetSeul); objetSeul = null; }
+  try {
+    const g = await new GLTFLoader().loadAsync(API(`caisse/objet.glb?t=${Date.now()}`));
+    objetSeul = materiaux(g.scene);
+    scene.add(objetSeul);
+    basculerObjetSeul();
+  } catch (e) { /* pas encore d'objet isolé */ }
+}
+function basculerObjetSeul() {
+  const seul = $('cSeul').checked && !!objetSeul;
+  if (objetSeul) objetSeul.visible = seul;
+  if (modele) modele.visible = !seul;
+  if (mode === 'autour') choisirMode('autour');
+}
+$('cSeul').onchange = basculerObjetSeul;
+$('cVoirCaisse').onchange = () => { if (groupeCaisse) groupeCaisse.visible = $('cVoirCaisse').checked; };
+
+function demander(texte) {
+  return new Promise((ok) => {
+    const fond = $('saisie'), champ = $('saisieValeur'), form = fond.querySelector('form');
+    $('saisieTexte').textContent = texte; champ.value = ''; fond.style.display = 'flex'; champ.focus();
+    const fin = (v) => { fond.style.display = 'none'; form.onsubmit = null; ok(v); };
+    form.onsubmit = (e) => { e.preventDefault(); fin(champ.value); };
+    $('saisieNon').onclick = () => fin(null);
+  });
+}
+
+// ------------------------------------------------------------------ boucle
+const horloge = new THREE.Clock();
+function boucle() {
+  const dt = Math.min(horloge.getDelta(), 0.1);
+  if (mode === 'dedans' && actifs.size) {
+    const v = taille * 0.18 * dt;
+    avancer((actifs.has('avant') - actifs.has('arriere')) * v, (actifs.has('droite') - actifs.has('gauche')) * v,
+      (actifs.has('monter') - actifs.has('descendre')) * v);
+  }
+  if (mode === 'autour') orbite.update();
+  rendu.render(scene, camera);
+  requestAnimationFrame(boucle);
+}
+boucle();
+charger().catch((e) => message('Erreur de chargement : ' + e.message));
+</script>
+</body>
+</html>

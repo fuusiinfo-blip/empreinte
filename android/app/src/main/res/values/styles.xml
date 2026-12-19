@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Barre de titre et barre d'état en ton sombre teinté, accent doré (cases, boutons de dialogue, curseurs) -->
+    <style name="Theme.Empreinte" parent="@android:style/Theme.Material.Light.DarkActionBar">
+        <item name="android:colorPrimary">#2B2721</item>
+        <item name="android:colorPrimaryDark">#2B2721</item>
+        <item name="android:colorAccent">#B8862B</item>
+        <item name="android:windowBackground">#F7F3EA</item>
+    </style>
+</resources>

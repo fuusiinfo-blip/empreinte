@@ -1,0 +1,11 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+opencv-python-headless>=4.9
+pillow>=10.0
+pillow-heif>=0.16
+numpy>=1.26
+scipy>=1.11
+trimesh>=4.0
+fast-simplification>=0.1.7
+rhino3dm>=8.0

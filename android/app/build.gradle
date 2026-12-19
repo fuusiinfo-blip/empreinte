@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'fr.empreinte.scan'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'fr.empreinte.scan'
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('NUMERO_VERSION') ?: '1')
+        versionName "1.0." + (System.getenv('NUMERO_VERSION') ?: '1')
+    }
+
+    signingConfigs {
+        // Clé de signature fournie dans le dépôt : chaque nouvelle version s'installe par-dessus l'ancienne.
+        perso {
+            storeFile file('empreinte.keystore')
+            storePassword 'empreinte'
+            keyAlias 'empreinte'
+            keyPassword 'empreinte'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.perso
+        }
+        debug {
+            signingConfig signingConfigs.perso
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

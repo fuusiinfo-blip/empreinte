@@ -1,0 +1,12 @@
+# serveur
+serveur/.venv/
+serveur/donnees/
+__pycache__/
+*.pyc
+# android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/

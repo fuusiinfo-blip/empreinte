@@ -1,0 +1,43 @@
+# Décompresse un zip envoyé à la racine du dépôt (le glisser-déposer de dossiers ne marche pas sur GitHub),
+# puis lance la fabrication de l'appli Android.
+name: Deballer le zip
+
+on:
+  push:
+    paths: ["*.zip"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  deballer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decompresser et ranger les fichiers
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "Aucun zip a deballer"; exit 0; fi
+          for z in "${zips[@]}"; do
+            rm -rf /tmp/z && mkdir -p /tmp/z
+            unzip -q -o "$z" -d /tmp/z
+            src=/tmp/z
+            if [ -d /tmp/z/empreinte ]; then src=/tmp/z/empreinte; fi
+            # les fichiers d'automatisation (.github) ne peuvent pas etre modifies par ce robot : on les laisse
+            rsync -a --exclude '.git' --exclude '.github' "$src"/ ./
+            git rm -q "$z"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Projet deballe depuis le zip" || echo "Rien de nouveau"
+          git push
+
+      - name: Lancer la fabrication de l'appli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run android.yml --ref "${{ github.ref_name }}"
